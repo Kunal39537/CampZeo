@@ -80,7 +80,8 @@ export default function EditPostPage() {
         adAccountId: '',
         budget: 5,
         duration: 7,
-        objective: 'OUTCOME_ENGAGEMENT'
+        objective: 'OUTCOME_ENGAGEMENT',
+        balance: ''
     });
     const [loading, setLoading] = useState(true);
     const [savingBoost, setSavingBoost] = useState(false);
@@ -105,6 +106,8 @@ export default function EditPostPage() {
     const [creatingBoard, setCreatingBoard] = useState(false);
     const [socialStatus, setSocialStatus] = useState<any>(null);
     const [selectedLinkedInUrn, setSelectedLinkedInUrn] = useState<string>('');
+    const [fbPageId, setFbPageId] = useState<string>('');
+    const [fbPostId, setFbPostId] = useState<string>('');
 
     const [organisationPlatforms, setOrganisationPlatforms] = useState<string[]>([]);
     const [loadingPlatforms, setLoadingPlatforms] = useState(true);
@@ -223,6 +226,14 @@ export default function EditPostPage() {
 
                 if (metadata.metaBoost) {
                     setBoostOptions(metadata.metaBoost);
+                }
+
+                if (metadata.facebookPageId || metadata.platformPageId) {
+                    setFbPageId(metadata.facebookPageId || metadata.platformPageId);
+                }
+
+                if (metadata.facebookPostId || metadata.platformPostId) {
+                    setFbPostId(metadata.facebookPostId || metadata.platformPostId);
                 }
 
                 if (post.scheduledPostTime) {
@@ -1112,6 +1123,16 @@ export default function EditPostPage() {
                                 </div>
                             )}
 
+                            {/* Meta Boost Section */}
+                            <MetaBoostSection
+                                platform={type || ''}
+                                options={boostOptions}
+                                onChange={setBoostOptions}
+                                fbPageId={fbPageId}
+                                fbPostId={fbPostId}
+                                facebookAppId={process.env.NEXT_PUBLIC_FACEBOOK_APP_ID}
+                            />
+
                             <div className="space-y-2">
                                 <Label htmlFor="scheduledPostTime">Schedule Post (Optional)</Label>
                                 <Input
@@ -1282,10 +1303,10 @@ export default function EditPostPage() {
                         </Button>
                     </div>
                 </form>
-            </div>
+            </div >
 
             {/* Preview Dialog */}
-            <Dialog open={showPreview} onOpenChange={setShowPreview}>
+            < Dialog open={showPreview} onOpenChange={setShowPreview} >
                 <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Post Preview - {type}</DialogTitle>
@@ -1371,17 +1392,18 @@ export default function EditPostPage() {
                         )}
                     </div>
                 </DialogContent>
-            </Dialog>
+            </Dialog >
 
             {/* AI Content Assistant */}
-            <AIContentAssistant
+            < AIContentAssistant
                 open={showAIAssistant}
                 onOpenChange={setShowAIAssistant}
                 initialTab={aiAssistantTab}
                 onInsertContent={(content, subject) => {
                     setMessage(content);
                     if (subject) setSubject(subject);
-                }}
+                }
+                }
                 onInsertImage={(url) => {
                     setMediaUrls(prev => [...prev, url]);
                     toast.success('AI image added to post!');

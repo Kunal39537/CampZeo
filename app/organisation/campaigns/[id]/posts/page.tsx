@@ -58,6 +58,7 @@ interface Campaign {
     name: string;
     description: string | null;
     contacts?: any[];
+    metadata?: any;
 }
 
 export default function CampaignPostsPage() {
@@ -260,6 +261,8 @@ export default function CampaignPostsPage() {
 
     // Handle Share/Send
     const handleSendShare = async () => {
+                        // debugger;
+
         const isSocialPlatform = ['FACEBOOK', 'INSTAGRAM', 'LINKEDIN', 'YOUTUBE', 'PINTEREST'].includes(sharePost?.type || '');
 
         if (!isSocialPlatform && selectedContacts.length === 0) {
@@ -272,8 +275,9 @@ export default function CampaignPostsPage() {
 
         try {
             setSendingShare(true);
-
-            const response = await fetch(`/api/campaigns/${campaignId}/posts/${sharePost.id}/send`, {
+            const response = await fetch(`/api/campaigns/${campaignId}/posts/${sharePost.id}/send`,
+                
+                {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ contactIds: selectedContacts })
@@ -286,7 +290,18 @@ export default function CampaignPostsPage() {
 
             const data = await response.json();
 
-            toast.success(isSocialPlatform ? 'Post published successfully!' : `Post shared successfully! Sent: ${data.sent}, Failed: ${data.failed}`);
+            if (isSocialPlatform) {
+                toast.success('Post published successfully!');
+            } else {
+                if (!data.success && data.sent === 0) {
+                    const firstError = data.errors?.[0]?.split(': ')[1] || data.error || 'Failed to send post';
+                    toast.error(`Failed: ${firstError}`);
+                } else if (data.failed > 0) {
+                    toast.warning(`Partial success. Sent: ${data.sent}, Failed: ${data.failed}`);
+                } else {
+                    toast.success('Post shared successfully!');
+                }
+            }
             setSharePost(null);
             setSelectedContacts([]);
 
@@ -842,7 +857,8 @@ export default function CampaignPostsPage() {
                                     adAccountId: boostPost.metadata?.metaBoost?.adAccountId || '',
                                     budget: boostPost.metadata?.metaBoost?.budget || 5,
                                     duration: boostPost.metadata?.metaBoost?.duration || 7,
-                                    objective: boostPost.metadata?.metaBoost?.objective || 'OUTCOME_ENGAGEMENT'
+                                    objective: boostPost.metadata?.metaBoost?.objective || 'OUTCOME_ENGAGEMENT',
+                                    balance: boostPost.metadata?.metaBoost?.balance || '0'
                                 }}
                                 onChange={(newOptions) => {
                                     console.log("Boost Options Updated:", newOptions);

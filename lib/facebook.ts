@@ -1064,6 +1064,53 @@ export async function getFacebookLeads(formId: string, pageAccessToken: string) 
     }
 }
 
+// Fetch details for a specific lead
+export async function getFacebookLeadDetails(leadId: string, pageAccessToken: string) {
+    try {
+        const response = await fetch(
+            `https://graph.facebook.com/v24.0/${leadId}?fields=id,created_time,ad_id,form_id,field_data&access_token=${pageAccessToken}`
+        );
+
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(`Failed to fetch lead details: ${JSON.stringify(error)}`);
+        }
+
+        return await response.json();
+    } catch (error) {
+        console.error('[Facebook] Error fetching lead details:', error);
+        throw error;
+    }
+}
+
+// Subscribe a page to the application's webhooks
+export async function subscribePageToApp(pageId: string, pageAccessToken: string) {
+    try {
+        const response = await fetch(
+            `https://graph.facebook.com/v24.0/${pageId}/subscribed_apps`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    subscribed_fields: ['leadgen'],
+                    access_token: pageAccessToken
+                })
+            }
+        );
+
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(`Failed to subscribe page: ${JSON.stringify(error)}`);
+        }
+
+        return await response.json();
+    } catch (error) {
+        console.error('[Facebook] Error subscribing page:', error);
+        throw error;
+    }
+}
+
+
 /**
  * Ads Management Functions
  */

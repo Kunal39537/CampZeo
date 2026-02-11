@@ -19,6 +19,7 @@ export interface MetaAdAccount {
     account_status: number;
     currency: string;
     balance: string;
+    amount_spent: string;
 }
 
 export interface MetaLeadForm {
@@ -31,7 +32,7 @@ export interface MetaLeadForm {
  * Fetches available ad accounts for the authenticated user
  */
 export async function getAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
-    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/me/adaccounts?fields=name,account_id,account_status,currency,balance&access_token=${accessToken}`);
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/me/adaccounts?fields=name,account_id,account_status,currency,balance,amount_spent&access_token=${accessToken}`);
 
     if (!response.ok) {
         const error = await response.json();
@@ -46,7 +47,7 @@ export async function getAdAccounts(accessToken: string): Promise<MetaAdAccount[
  * Checks the financial health and status of a specific ad account
  */
 export async function checkAdAccountStatus(adAccountId: string, accessToken: string): Promise<MetaAdAccount> {
-    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${adAccountId}?fields=name,account_id,account_status,currency,balance&access_token=${accessToken}`);
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${adAccountId}?fields=name,account_id,account_status,currency,balance,amount_spent&access_token=${accessToken}`);
 
     if (!response.ok) {
         const error = await response.json();
@@ -103,7 +104,9 @@ export async function createBoostedAd(options: {
     name: string,
     budget: number,
     days: number,
-    objective: 'OUTCOME_ENGAGEMENT' | 'OUTCOME_LEAD_GENERATION'
+    objective: 'OUTCOME_ENGAGEMENT' | 'OUTCOME_LEAD_GENERATION',
+    startTime?: Date | null,
+    targeting?: any
 }) {
     // 1. Create Campaign
     const campaignRes = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${options.adAccountId}/campaigns`, {
@@ -130,9 +133,9 @@ export async function createBoostedAd(options: {
             daily_budget: options.budget * 100, // Meta uses minor units (cents)
             billing_event: 'IMPRESSIONS',
             optimization_goal: options.objective === 'OUTCOME_LEAD_GENERATION' ? 'LEAD_GENERATION' : 'POST_ENGAGEMENT',
-            targeting: { 'geo_locations': { 'countries': ['US'] } }, // Default targeting, should be customizable later
-            start_time: Math.floor(Date.now() / 1000),
-            end_time: Math.floor(Date.now() / 1000) + (options.days * 86400),
+            targeting: options.targeting || { 'geo_locations': { 'countries': ['IN', 'US'] } },
+            start_time: Math.floor((options.startTime?.getTime() || Date.now()) / 1000),
+            end_time: Math.floor((options.startTime?.getTime() || Date.now()) / 1000) + (options.days * 86400),
             access_token: options.accessToken
         })
     });
@@ -187,7 +190,7 @@ export async function getReachEstimate(options: {
 
     const params = new URLSearchParams({
         optimization_goal: optimizationGoal,
-        targeting_spec: JSON.stringify({ geo_locations: { countries: ['US'] } }), // Default to US
+        targeting_spec: JSON.stringify({ geo_locations: { countries: ['IN', 'US'] } }), // Include IN and US
         access_token: options.accessToken
     });
 
@@ -207,11 +210,103 @@ export async function getReachEstimate(options: {
     if (curve.length === 0) return null;
 
     const budgetCents = options.budget * 100;
-    // Find point in curve closest to our budget
-    const match = curve.find((p: any) => p.spend >= budgetCents) || curve[curve.length - 1];
+
+    // Find the two points between which our budget falls for interpolation
+    let lowerPoint = curve[0];
+    let upperPoint = curve[curve.length - 1];
+
+    for (let i = 0; i < curve.length; i++) {
+        if (curve[i].spend <= budgetCents) {
+            lowerPoint = curve[i];
+        }
+        if (curve[i].spend >= budgetCents) {
+            upperPoint = curve[i];
+            break;
+        }
+    }
+
+    let estimatedReach = 0;
+
+    if (lowerPoint.spend === upperPoint.spend) {
+        estimatedReach = lowerPoint.reach;
+    } else {
+        // Linear interpolation formula: y = y1 + (x - x1) * (y2 - y1) / (x2 - x1)
+        const budgetDiff = budgetCents - lowerPoint.spend;
+        const spendDiff = upperPoint.spend - lowerPoint.spend;
+        const reachDiff = upperPoint.reach - lowerPoint.reach;
+        estimatedReach = lowerPoint.reach + (budgetDiff * reachDiff / spendDiff);
+    }
+
+    // Safety: if still 0 or very low, try to return a scaled value based on the closest non-zero point
+    if (!estimatedReach || estimatedReach < 5) {
+        const bestPoint = [...curve].reverse().find((p: any) => p.reach > 0);
+        if (bestPoint && bestPoint.spend > 0) {
+            estimatedReach = Math.floor((budgetCents / bestPoint.spend) * bestPoint.reach);
+        }
+    }
+
+    // LAST RESORT: Synthetic estimate if API returns zeros or extremely low values
+    if (!estimatedReach || estimatedReach < 5) {
+        console.log('[Meta Ads Reach] API returned insufficient data, using updated synthetic estimate');
+        // Based on average CPM of $10 ($10 = 1000 impressions = ~700 reach)
+        // 1000 cents = 700 reach => 1 cent = 0.7 reach
+        estimatedReach = Math.floor(budgetCents * 0.7);
+    }
 
     return {
-        users_reached_min: Math.floor(match.reach * 0.8),
-        users_reached_max: Math.floor(match.reach * 1.2),
+        users_reached_min: Math.floor((estimatedReach || 0) * 0.85),
+        users_reached_max: Math.floor((estimatedReach || 0) * 1.15),
     };
 }
+
+/**
+ * Subscribe Page to App Webhooks
+ */
+export async function subscribeAppToPage(pageId: string, accessToken: string) {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${pageId}/subscribed_apps`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            subscribed_fields: ['leadgen'],
+            access_token: accessToken
+        })
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`Failed to subscribe app to page: ${JSON.stringify(error)}`);
+    }
+
+    return await response.json();
+}
+
+/**
+ * Fetch detailed lead information from Lead ID
+ */
+export async function fetchMetaLeadDetails(leadId: string, accessToken: string) {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${leadId}?fields=created_time,id,ad_id,form_id,field_data&access_token=${accessToken}`);
+
+    if (!response.ok) {
+        const error = await response.json();
+        console.error(`[Meta Lead Fetch] Error:`, error);
+        throw new Error(`Failed to fetch lead details: ${JSON.stringify(error)}`);
+    }
+
+    const data = await response.json();
+
+    // Normalize field_data to a simple object
+    const normalizedData: Record<string, string> = {};
+    if (data.field_data && Array.isArray(data.field_data)) {
+        data.field_data.forEach((field: { name: string, values: string[] }) => {
+            normalizedData[field.name] = field.values[0] || '';
+        });
+    }
+
+    return {
+        ...data,
+        normalizedData
+    };
+}
+

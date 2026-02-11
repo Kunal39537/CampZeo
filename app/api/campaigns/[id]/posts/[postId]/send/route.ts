@@ -86,9 +86,10 @@ export async function POST(
         }
 
         return NextResponse.json({
-            success: true,
+            success: result.success,
             sent: result.sent,
-            failed: result.failed
+            failed: result.failed,
+            errors: result.errors
         });
 
     } catch (error: any) {

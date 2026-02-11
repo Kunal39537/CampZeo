@@ -62,6 +62,7 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
     const router = useRouter();
     const resolvedParams = React.use(params);
     const campaignId = resolvedParams.id;
+    // const balance :any  ;
 
     // Form state
     const [subject, setSubject] = useState('');
@@ -133,7 +134,8 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
         adAccountId: '',
         budget: 5,
         duration: 7,
-        objective: 'OUTCOME_ENGAGEMENT'
+        objective: 'OUTCOME_ENGAGEMENT',
+        balance: ''
     });
     const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
 
@@ -149,6 +151,10 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
     const [showAIAssistant, setShowAIAssistant] = useState(false);
     const [aiAssistantTab, setAiAssistantTab] = useState<'text' | 'image'>('text');
 
+
+    // To check and set state of low balance accordingly 
+    const [balanceLow, setBalanceLow] = useState(false);
+
     // Helper for inserting variables
     const insertVariable = (variable: string) => {
         const textarea = document.getElementById('message') as HTMLTextAreaElement;
@@ -160,7 +166,6 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
         const before = text.substring(0, start);
         const after = text.substring(end);
         const newText = before + `{{${variable}}}` + after;
-
         setMessage(newText);
 
         // Reset cursor position
@@ -170,6 +175,30 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
         }, 0);
     };
 
+    const fetchAccounts = async () => {
+        try {
+
+            const res = await fetch('/api/socialmedia/meta-ads/accounts');
+            if (res.ok) {
+                const data = await res.json();
+
+
+                if (data.accounts?.length > 0) {
+                    const balance: any = data.accounts[0].balance;
+                    if (balance === "0") {
+                        setBalanceLow(!balanceLow);
+
+                    }
+
+
+                }
+            } else {
+                toast.error("Failed to fetch ad accounts balance. Please ensure Facebook is connected with Ads permissions.");
+            }
+        } catch (error) {
+            console.error("Error fetching ad accounts:", error);
+        }
+    };
     // Fetch organisation platforms
     useEffect(() => {
         const fetchOrgPlatforms = async () => {
@@ -263,6 +292,7 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
                     setLoadingFacebookPages(true);
                     const response = await fetch('/api/socialmedia/facebook/pages');
                     if (response.ok) {
+                        fetchAccounts();
                         const data = await response.json();
                         setFacebookPages(data.pages || []);
 
@@ -271,6 +301,8 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
                             setSelectedFacebookPageId(data.pages[0].id);
                             setSelectedFacebookPageAccessToken(data.pages[0].access_token);
                         }
+                    } else {
+                        console.error('Failed to fetch Facebook pages');
                     }
                 } catch (error) {
                     console.error('Error fetching Facebook pages:', error);
@@ -596,6 +628,7 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
 
         try {
             setSavingBoost(true);
+
             const response = await fetch(`/api/campaigns/${campaignId}/posts/quick-boost`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -727,6 +760,7 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
             // Map Facebook/Instagram Content Type
             if (meta.postType && (selectedPlatform === 'FACEBOOK' || selectedPlatform === 'INSTAGRAM')) {
                 setContentType(meta.postType); // POST or REEL
+
                 setIsReel(meta.postType === 'REEL');
             }
 
@@ -1644,6 +1678,8 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
                                         platform={selectedPlatform || ''}
                                         options={boostOptions}
                                         onChange={setBoostOptions}
+                                        fbPageId={selectedFacebookPageId}
+                                        facebookAppId={process.env.NEXT_PUBLIC_FACEBOOK_APP_ID}
                                     />
 
                                     {/* Schedule Field */}
@@ -1695,20 +1731,22 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
                         >
                             Cancel
                         </Button>
-                        <Button
-                            className='cursor-pointer text-blue-600 border-blue-200 hover:bg-blue-50'
-                            type="button"
-                            variant="outline"
-                            onClick={handleQuickBoost}
-                            disabled={saving || savingBoost || !selectedPlatform || uploadingMedia || !['FACEBOOK', 'INSTAGRAM'].includes(selectedPlatform)}
-                        >
-                            {savingBoost ? (
-                                <Loader2 className="size-4 mr-2 animate-spin" />
-                            ) : (
-                                <Rocket className="size-4 mr-2" />
-                            )}
-                            Boost Now
-                        </Button>
+                        {['FACEBOOK', 'INSTAGRAM'].includes(selectedPlatform || '') && (
+                            <Button
+                                className='cursor-pointer text-blue-600 border-blue-200 hover:bg-blue-50'
+                                type="button"
+                                variant="outline"
+                                onClick={handleQuickBoost}
+                                disabled={saving || savingBoost || !selectedPlatform || uploadingMedia || !['FACEBOOK', 'INSTAGRAM'].includes(selectedPlatform || '') || balanceLow === true}
+                            >
+                                {savingBoost ? (
+                                    <Loader2 className="size-4 mr-2 animate-spin" />
+                                ) : (
+                                    <Rocket className="size-4 mr-2" />
+                                )}
+                                Boost Now
+                            </Button>
+                        )}
                         <Button
                             className='cursor-pointer'
                             type="submit" disabled={saving || savingBoost || !selectedPlatform || uploadingMedia}>

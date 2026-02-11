@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
-import { getFacebookPages, getFacebookLeadForms, getFacebookLeads } from "@/lib/facebook";
+import { getFacebookPages, getFacebookLeadForms, getFacebookLeads, subscribePageToApp } from "@/lib/facebook";
 import { logError, logInfo } from "@/lib/audit-logger";
 
 export async function POST(request: NextRequest) {
@@ -33,12 +33,28 @@ export async function POST(request: NextRequest) {
             const pageId = page.id;
 
             try {
-                // 2. Get forms for this page
+                // 2. Subscribe to real-time leads (Webhook)
+                try {
+                    await subscribePageToApp(pageId, pageAccessToken);
+                    // Store the page ID and token in the user record so the webhook can find it
+                    await prisma.user.update({
+                        where: { clerkId: userId },
+                        data: {
+                            facebookPageId: pageId,
+                            facebookPageAccessToken: pageAccessToken
+                        }
+                    });
+                    console.log(`[Sync] Successfully subscribed real-time leads for page ${pageId}`);
+                } catch (subError) {
+                    console.warn(`[Sync] Non-blocking subscription error for page ${pageId}:`, subError);
+                }
+
+                // 3. Get forms for this page
                 const forms = await getFacebookLeadForms(pageId, pageAccessToken);
 
                 for (const form of forms) {
                     try {
-                        // 3. Get leads for this form
+                        // 4. Get leads for this form
                         const leads = await getFacebookLeads(form.id, pageAccessToken);
 
                         for (const leadData of leads) {
@@ -50,7 +66,7 @@ export async function POST(request: NextRequest) {
                                 });
                             }
 
-                            // 4. Upsert lead
+                            // 5. Upsert lead
                             await prisma.lead.upsert({
                                 where: { metaLeadId: leadData.id },
                                 update: {
@@ -84,3 +100,4 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
+

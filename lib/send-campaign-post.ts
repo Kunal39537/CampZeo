@@ -72,7 +72,7 @@ export async function sendCampaignPost(
     post: any,
     contactIds?: number[],
     options?: { forceSchedule?: boolean }
-): Promise<{ success: boolean; sent: number; failed: number; error?: string }> {
+): Promise<{ success: boolean; sent: number; failed: number; error?: string; errors?: string[] }> {
     try {
         const isSocialPlatform = ['FACEBOOK', 'INSTAGRAM', 'LINKEDIN', 'YOUTUBE', 'PINTEREST'].includes(post.type);
 
@@ -215,7 +215,7 @@ export async function sendCampaignPost(
                     mediaToUse,
                     {
                         isReel: metadata?.isReel,
-                        scheduledPublishTime: scheduledTime ? Math.floor(scheduledTime.getTime() / 1000) : undefined
+                        scheduledPublishTime: (scheduledTime && scheduledTime.getTime() > Date.now() + 600000) ? Math.floor(scheduledTime.getTime() / 1000) : undefined
                     }
                 );
 
@@ -272,7 +272,9 @@ export async function sendCampaignPost(
                             name: post.subject || post.message?.substring(0, 20) || "Boosted Post",
                             budget: metadata.metaBoost.budget,
                             days: metadata.metaBoost.duration,
-                            objective: metadata.metaBoost.objective
+                            objective: metadata.metaBoost.objective,
+                            startTime: post.scheduledPostTime,
+                            targeting: metadata.metaBoost.targeting
                         });
                         console.log(`[Facebook] Boost created successfully for post ${platformResponse.id}`);
                     } catch (boostError) {
@@ -321,7 +323,7 @@ export async function sendCampaignPost(
                             isReel: (post.metadata as any)?.isReel,
                             shareToFeed: true,
                             isVideo: isVideoContent,
-                            scheduledPublishTime: scheduledTime ? Math.floor(scheduledTime.getTime() / 1000) : undefined
+                            scheduledPublishTime: (scheduledTime && scheduledTime.getTime() > Date.now() + 600000) ? Math.floor(scheduledTime.getTime() / 1000) : undefined
                         }
                     );
                 } catch (igError: any) {
@@ -401,7 +403,9 @@ export async function sendCampaignPost(
                             name: post.subject || post.message?.substring(0, 20) || "Boosted Post",
                             budget: metadata.metaBoost.budget,
                             days: metadata.metaBoost.duration,
-                            objective: metadata.metaBoost.objective
+                            objective: metadata.metaBoost.objective,
+                            startTime: post.scheduledPostTime,
+                            targeting: metadata.metaBoost.targeting
                         });
                         console.log(`[Instagram] Boost created successfully for post ${platformResponse.id}`);
                     } catch (boostError) {
@@ -677,6 +681,7 @@ export async function sendCampaignPost(
 
         let successCount = 0;
         let failCount = 0;
+        const errors: string[] = [];
 
         // Email
         if (post.type === 'EMAIL') {
@@ -736,9 +741,12 @@ export async function sendCampaignPost(
                     message = message.replace(new RegExp(key, 'g'), value);
                 });
 
-                const sent = await sendSms(contact.contactMobile, message);
-                if (sent) successCount++;
-                else failCount++;
+                const result = await sendSms(contact.contactMobile, message);
+                if (result.success) successCount++;
+                else {
+                    failCount++;
+                    errors.push(`SMS to ${contact.contactMobile}: ${result.error || 'Unknown error'}`);
+                }
             }
         }
 
@@ -763,9 +771,12 @@ export async function sendCampaignPost(
                     message = message.replace(new RegExp(key, 'g'), value);
                 });
 
-                const sent = await sendWhatsapp(number, message, post.mediaUrls);
-                if (sent) successCount++;
-                else failCount++;
+                const result = await sendWhatsapp(number, message, post.mediaUrls);
+                if (result.success) successCount++;
+                else {
+                    failCount++;
+                    errors.push(`WhatsApp to ${number}: ${result.error || 'Unknown error'}`);
+                }
             }
         }
 
@@ -815,7 +826,8 @@ export async function sendCampaignPost(
         return {
             success: successCount > 0,
             sent: successCount,
-            failed: failCount
+            failed: failCount,
+            errors: errors.length > 0 ? errors : undefined
         };
 
     } catch (error) {
