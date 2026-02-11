@@ -152,8 +152,9 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
     const [aiAssistantTab, setAiAssistantTab] = useState<'text' | 'image'>('text');
 
 
-    // To check and set state of low balance accordingly 
+    // Meta ad account balance/payment status
     const [balanceLow, setBalanceLow] = useState(false);
+    const [metaHasPaymentMethod, setMetaHasPaymentMethod] = useState<boolean | null>(null);
 
     // Helper for inserting variables
     const insertVariable = (variable: string) => {
@@ -177,20 +178,34 @@ export default function NewPostPage({ params }: { params: Promise<{ id: string }
 
     const fetchAccounts = async () => {
         try {
-
             const res = await fetch('/api/socialmedia/meta-ads/accounts');
             if (res.ok) {
                 const data = await res.json();
-
-
                 if (data.accounts?.length > 0) {
-                    const balance: any = data.accounts[0].balance;
+                    const firstAccount = data.accounts[0];
+                    const balance: any = firstAccount.balance;
+                    // Legacy low-balance flag used to disable quick-boost when no funds
                     if (balance === "0") {
-                        setBalanceLow(!balanceLow);
-
+                        setBalanceLow(true);
+                    } else {
+                        setBalanceLow(false);
                     }
 
-
+                    // Also hydrate hasPaymentMethod via the dedicated balance endpoint
+                    try {
+                        const balanceRes = await fetch(
+                            `/api/meta/adaccount/balance?adAccountId=${encodeURIComponent(firstAccount.id)}`
+                        );
+                        if (balanceRes.ok) {
+                            const balJson = await balanceRes.json();
+                            setMetaHasPaymentMethod(!!balJson.has_payment_method);
+                        } else {
+                            setMetaHasPaymentMethod(null);
+                        }
+                    } catch (err) {
+                        console.error('Error fetching Meta ad account balance:', err);
+                        setMetaHasPaymentMethod(null);
+                    }
                 }
             } else {
                 toast.error("Failed to fetch ad accounts balance. Please ensure Facebook is connected with Ads permissions.");

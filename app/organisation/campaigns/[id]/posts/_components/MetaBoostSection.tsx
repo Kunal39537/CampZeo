@@ -85,6 +85,7 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
     const [lastUsedAdAccountId, setLastUsedAdAccountId] = useState<string>('');
     const [boostPost, setBoostPost] = useState<Post | null>(null);
     const [campaign, setCampaign] = useState<Campaign | null>(null);
+    const [hasPaymentMethod, setHasPaymentMethod] = useState<boolean | null>(null);
 
     useEffect(() => {
         if (options.enabled && accounts.length === 0) {
@@ -100,7 +101,10 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
                 const data = await res.json();
                 setAccounts(data.accounts || []);
                 if (data.accounts?.length > 0 && !options.adAccountId) {
-                    onChange({ ...options, adAccountId: data.accounts[0].id, balance: data.accounts[0].balance });
+                    const first = data.accounts[0];
+                    onChange({ ...options, adAccountId: first.id, balance: first.balance });
+                    // Pre-fetch balance/payment method for default account
+                    fetchBalanceForAccount(first.id);
                 }
             } else {
                 toast.error("Failed to fetch ad accounts. Please ensure Facebook is connected with Ads permissions.");
@@ -109,6 +113,19 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
             console.error("Error fetching ad accounts:", error);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const fetchBalanceForAccount = async (adAccountId: string) => {
+        try {
+            setHasPaymentMethod(null);
+            const res = await fetch(`/api/meta/adaccount/balance?adAccountId=${encodeURIComponent(adAccountId)}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            setHasPaymentMethod(!!data.has_payment_method);
+        } catch (error) {
+            console.error('Error fetching Meta ad account balance:', error);
+            setHasPaymentMethod(null);
         }
     };
     // Launch native Meta boost popup
@@ -208,6 +225,9 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
         if (options.adAccountId && accounts.length > 0) {
             const acc = accounts.find(a => a.id === options.adAccountId);
             setSelectedAccount(acc || null);
+            if (acc) {
+                fetchBalanceForAccount(acc.id);
+            }
         }
     }, [options.adAccountId, accounts]);
 
@@ -345,9 +365,13 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
 
                                         <div className="grid grid-cols-2 gap-3">
                                             <div className="bg-white/40 dark:bg-black/20 p-2 rounded-lg border border-primary/10">
-                                                <p className="text-[9px] uppercase font-bold text-muted-foreground">Available Balance</p>
+                                                <p className="text-[9px] uppercase font-bold text-muted-foreground">
+                                                    {hasPaymentMethod === false ? 'Payment Method' : 'Available Balance'}
+                                                </p>
                                                 <p className={`text-sm font-black ${rawBalance === 0 && isAccountActive ? 'text-amber-600' : 'text-foreground'}`}>
-                                                    {selectedAccount.currency} {balanceDisplay}
+                                                    {hasPaymentMethod === false
+                                                        ? 'Not Linked'
+                                                        : `${selectedAccount.currency} ${balanceDisplay}`}
                                                 </p>
                                             </div>
                                             <div className="bg-white/40 dark:bg-black/20 p-2 rounded-lg border border-primary/10">
@@ -358,7 +382,7 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
                                             </div>
                                         </div>
 
-                                        {(rawBalance === 0 || !isAccountActive) && (
+                                        {(hasPaymentMethod === false || rawBalance === 0 || !isAccountActive) && (
                                             <div className="space-y-2">
                                                 <div className="flex flex-col gap-2">
                                                     <Button
@@ -387,7 +411,7 @@ export const MetaBoostSection: React.FC<MetaBoostSectionProps> = ({ platform, op
                                                     </Button>
 
                                                     {/* Link Payment Method option */}
-                                                    {rawBalance === 0 && (
+                                                    {hasPaymentMethod === false && (
                                                         <Button
                                                             type="button"
                                                             variant="outline"

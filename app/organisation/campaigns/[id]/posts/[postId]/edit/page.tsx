@@ -601,6 +601,7 @@ export default function EditPostPage() {
 
     // Handle Quick Boost
     const handleQuickBoost = async () => {
+        debugger;
         if (!type || !['FACEBOOK', 'INSTAGRAM'].includes(type)) {
             toast.error("Quick Boost is only available for Facebook and Instagram.");
             return;
@@ -1274,7 +1275,7 @@ export default function EditPostPage() {
                         >
                             Cancel
                         </Button>
-                        <Button
+                          {/* <Button
                             className='cursor-pointer text-blue-600 border-blue-200 hover:bg-blue-50'
                             type="button"
                             variant="outline"
@@ -1287,7 +1288,8 @@ export default function EditPostPage() {
                                 <Rocket className="size-4 mr-2" />
                             )}
                             Boost Now
-                        </Button>
+                        </Button> */}
+                        
                         <Button className='cursor-pointer' type="submit" disabled={saving || savingBoost}>
                             {saving ? (
                                 <>

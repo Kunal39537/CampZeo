@@ -246,26 +246,18 @@ export async function sendCampaignPost(
                         liveLink: finalLiveLink
                     }
                 });
-                await prisma.postTransaction.create({
-                    data: {
-                        refId: post.id,
-                        platform: 'FACEBOOK',
-                        postId: platformResponse.id,
-                        accountId: fbPageId,
-                        message: post.message || post.subject || "",
-                        mediaUrls: finalMediaUrls.length > 0 ? finalMediaUrls[0] : (finalVideoUrl || ""),
-                        postType: metadata?.isReel ? 'REEL' : ((finalMediaUrls.length > 0 || finalVideoUrl) ? 'IMAGE' : 'TEXT'),
-                        accessToken: fbToken,
-                        published: !(options?.forceSchedule || post.status === 'SCHEDULED'),
-                        publishedAt: (options?.forceSchedule || post.status === 'SCHEDULED') ? null : new Date(),
-                    }
-                });
 
-                // Handle Meta Boosting
+                // Handle Meta Boosting and transaction tracking
+                let fbBoostMeta:
+                    | { campaignId: string | null; adSetId: string | null; adId: string | null }
+                    | null = null;
+                let fbBoostFailed = false;
+                let fbBoostFailureReason: string | null = null;
+
                 if (metadata?.metaBoost?.enabled) {
                     try {
                         console.log(`[Facebook] Triggering boost for post ${platformResponse.id}`);
-                        await createBoostedAd({
+                        const boostResult = await createBoostedAd({
                             adAccountId: metadata.metaBoost.adAccountId,
                             accessToken: dbUser.facebookAccessToken || fbToken, // Ad accounts need User Token
                             postId: platformResponse.id,
@@ -276,11 +268,48 @@ export async function sendCampaignPost(
                             startTime: post.scheduledPostTime,
                             targeting: metadata.metaBoost.targeting
                         });
+                        fbBoostMeta = {
+                            campaignId: boostResult.campaignId || null,
+                            adSetId: boostResult.adSetId || null,
+                            adId: boostResult.adId || null
+                        };
                         console.log(`[Facebook] Boost created successfully for post ${platformResponse.id}`);
                     } catch (boostError) {
                         console.error(`[Facebook] Meta Boosting failed:`, boostError);
+                        fbBoostFailed = true;
+                        fbBoostFailureReason =
+                            boostError instanceof Error ? boostError.message : String(boostError);
                     }
                 }
+
+                const fbIsScheduledTx = !!(options?.forceSchedule || post.status === 'SCHEDULED' || scheduledTime);
+                const fbScheduledTimeTx = scheduledTime || post.scheduledPostTime || null;
+
+                await prisma.postTransaction.create({
+                    data: {
+                        refId: post.id,
+                        platform: 'FACEBOOK',
+                        postId: platformResponse.id,
+                        accountId: fbPageId,
+                        message: post.message || post.subject || "",
+                        mediaUrls: finalMediaUrls.length > 0 ? finalMediaUrls[0] : (finalVideoUrl || ""),
+                        postType: metadata?.isReel ? 'REEL' : ((finalMediaUrls.length > 0 || finalVideoUrl) ? 'IMAGE' : 'TEXT'),
+                        accessToken: fbToken,
+                        isScheduled: fbIsScheduledTx,
+                        scheduledTime: fbScheduledTimeTx,
+                        metaPostId: platformResponse.id,
+                        metaCampaignId: fbBoostMeta?.campaignId || null,
+                        metaAdSetId: fbBoostMeta?.adSetId || null,
+                        metaAdId: fbBoostMeta?.adId || null,
+                        boostBudgetDaily: metadata?.metaBoost?.budget ?? null,
+                        boostDurationDays: metadata?.metaBoost?.duration ?? null,
+                        boostTargeting: metadata?.metaBoost?.targeting ?? null,
+                        boostFailed: fbBoostFailed,
+                        boostFailureReason: fbBoostFailureReason,
+                        published: !(options?.forceSchedule || post.status === 'SCHEDULED'),
+                        publishedAt: (options?.forceSchedule || post.status === 'SCHEDULED') ? null : new Date(),
+                    }
+                });
 
                 await cleanupBlobs([...post.mediaUrls, post.videoUrl]);
                 return { success: true, sent: 1, failed: 0 };
@@ -382,26 +411,17 @@ export async function sendCampaignPost(
                     const firstMedia = finalMediaUrls[0];
                     postType = firstMedia?.match(/\.(mp4|mov|webm)$/i) ? 'VIDEO' : 'IMAGE';
                 }
-                await prisma.postTransaction.create({
-                    data: {
-                        refId: post.id,
-                        platform: 'INSTAGRAM',
-                        postId: platformResponse.id,
-                        accountId: igUserId!,
-                        message: post.message || post.subject || "",
-                        mediaUrls: finalMediaUrls.length > 0 ? finalMediaUrls[0] : (finalVideoUrl || ""),
-                        postType,
-                        accessToken: igToken!,
-                        published: !(options?.forceSchedule || post.status === 'SCHEDULED'),
-                        publishedAt: (options?.forceSchedule || post.status === 'SCHEDULED') ? null : new Date(),
-                    }
-                });
+                // Handle Meta Boosting and transaction tracking
+                let igBoostMeta:
+                    | { campaignId: string | null; adSetId: string | null; adId: string | null }
+                    | null = null;
+                let igBoostFailed = false;
+                let igBoostFailureReason: string | null = null;
 
-                // Handle Meta Boosting
                 if (metadata?.metaBoost?.enabled) {
                     try {
                         console.log(`[Instagram] Triggering boost for post ${platformResponse.id}`);
-                        await createBoostedAd({
+                        const igBoostResult = await createBoostedAd({
                             adAccountId: metadata.metaBoost.adAccountId,
                             accessToken: dbUser.facebookAccessToken || igToken!, // Ad accounts need User Token
                             postId: platformResponse.id,
@@ -412,11 +432,48 @@ export async function sendCampaignPost(
                             startTime: post.scheduledPostTime,
                             targeting: metadata.metaBoost.targeting
                         });
+                        igBoostMeta = {
+                            campaignId: igBoostResult.campaignId || null,
+                            adSetId: igBoostResult.adSetId || null,
+                            adId: igBoostResult.adId || null
+                        };
                         console.log(`[Instagram] Boost created successfully for post ${platformResponse.id}`);
                     } catch (boostError) {
                         console.error(`[Instagram] Meta Boosting failed:`, boostError);
+                        igBoostFailed = true;
+                        igBoostFailureReason =
+                            boostError instanceof Error ? boostError.message : String(boostError);
                     }
                 }
+
+                const igIsScheduledTx = !!(options?.forceSchedule || post.status === 'SCHEDULED' || scheduledTime);
+                const igScheduledTimeTx = scheduledTime || post.scheduledPostTime || null;
+
+                await prisma.postTransaction.create({
+                    data: {
+                        refId: post.id,
+                        platform: 'INSTAGRAM',
+                        postId: platformResponse.id,
+                        accountId: igUserId!,
+                        message: post.message || post.subject || "",
+                        mediaUrls: finalMediaUrls.length > 0 ? finalMediaUrls[0] : (finalVideoUrl || ""),
+                        postType,
+                        accessToken: igToken!,
+                        isScheduled: igIsScheduledTx,
+                        scheduledTime: igScheduledTimeTx,
+                        metaPostId: platformResponse.id,
+                        metaCampaignId: igBoostMeta?.campaignId || null,
+                        metaAdSetId: igBoostMeta?.adSetId || null,
+                        metaAdId: igBoostMeta?.adId || null,
+                        boostBudgetDaily: metadata?.metaBoost?.budget ?? null,
+                        boostDurationDays: metadata?.metaBoost?.duration ?? null,
+                        boostTargeting: metadata?.metaBoost?.targeting ?? null,
+                        boostFailed: igBoostFailed,
+                        boostFailureReason: igBoostFailureReason,
+                        published: !(options?.forceSchedule || post.status === 'SCHEDULED'),
+                        publishedAt: (options?.forceSchedule || post.status === 'SCHEDULED') ? null : new Date(),
+                    }
+                });
 
                 await cleanupBlobs([...post.mediaUrls, post.videoUrl]);
                 return { success: true, sent: 1, failed: 0 };

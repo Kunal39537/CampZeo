@@ -20,6 +20,7 @@ export interface MetaAdAccount {
     currency: string;
     balance: string;
     amount_spent: string;
+    spend_cap?: string | null;
 }
 
 export interface MetaLeadForm {
@@ -47,7 +48,9 @@ export async function getAdAccounts(accessToken: string): Promise<MetaAdAccount[
  * Checks the financial health and status of a specific ad account
  */
 export async function checkAdAccountStatus(adAccountId: string, accessToken: string): Promise<MetaAdAccount> {
-    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${adAccountId}?fields=name,account_id,account_status,currency,balance,amount_spent&access_token=${accessToken}`);
+    const response = await fetch(
+        `https://graph.facebook.com/${FB_API_VERSION}/${adAccountId}?fields=name,account_id,account_status,currency,balance,amount_spent,spend_cap&access_token=${accessToken}`
+    );
 
     if (!response.ok) {
         const error = await response.json();
@@ -309,4 +312,138 @@ export async function fetchMetaLeadDetails(leadId: string, accessToken: string) 
         normalizedData
     };
 }
+
+/**
+ * Fetch all Facebook Pages the user manages
+ */
+export async function getFacebookPages(userAccessToken: string) {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/me/accounts?fields=id,name,access_token,category,instagram_business_account&access_token=${userAccessToken}`);
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`Failed to fetch pages: ${JSON.stringify(error)}`);
+    }
+
+    const data = await response.json();
+    return data.data || [];
+}
+
+/**
+ * Fetches existing lead generation forms for a Facebook Page
+ */
+export async function getLeadForms(pageId: string, pageAccessToken: string): Promise<MetaLeadForm[]> {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${pageId}/leadgen_forms?fields=id,name,status&access_token=${pageAccessToken}`);
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`Failed to fetch lead forms: ${JSON.stringify(error)}`);
+    }
+
+    const data = await response.json();
+    return data.data || [];
+}
+
+/**
+ * Fetches leads for a specific form
+ */
+export async function getLeadsForForm(formId: string, pageAccessToken: string): Promise<any[]> {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${formId}/leads?fields=id,created_time,field_data&access_token=${pageAccessToken}`);
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`Failed to fetch leads: ${JSON.stringify(error)}`);
+    }
+
+    const data = await response.json();
+    return data.data || [];
+}
+
+/**
+ * Deletes a Campaign and its associated AdSets/Ads
+ */
+export async function deleteCampaign(campaignId: string, accessToken: string) {
+    const response = await fetch(`https://graph.facebook.com/${FB_API_VERSION}/${campaignId}?access_token=${accessToken}`, {
+        method: 'DELETE'
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`Failed to delete campaign: ${JSON.stringify(error)}`);
+    }
+
+    return await response.json();
+}
+
+/**
+ * Syncs a Meta lead to the local database
+ * Note: Requires the 'Lead' model in schema.prisma
+ */
+export async function syncLeadToDatabase(organisationId: number, leadId: string, pageAccessToken: string, formId?: string) {
+    try {
+        const leadDetails = await fetchMetaLeadDetails(leadId, pageAccessToken);
+        
+        // Map common fields
+        const email = leadDetails.normalizedData['email'] || leadDetails.normalizedData['work_email'] || '';
+        const fullName = leadDetails.normalizedData['full_name'] || '';
+        const phone = leadDetails.normalizedData['phone_number'] || '';
+
+        // Upsert the Lead
+        const lead = await prisma.lead.upsert({
+            where: { metaLeadId: leadId },
+            update: {
+                data: leadDetails.normalizedData,
+                updatedAt: new Date()
+            },
+            create: {
+                organisationId,
+                metaLeadId: leadId,
+                formId: formId || leadDetails.form_id || '',
+                data: leadDetails.normalizedData,
+                status: 'NEW',
+                createdAt: new Date(leadDetails.created_time || Date.now()),
+            }
+        });
+
+        // Also create/update a Contact for the organization
+        if (email || phone) {
+            // Find existing contact by email or phone within the same organization
+            const existingContact = await prisma.contact.findFirst({
+                where: {
+                    organisationId,
+                    OR: [
+                        email ? { contactEmail: email } : {},
+                        phone ? { contactMobile: phone } : {}
+                    ].filter(cond => Object.keys(cond).length > 0)
+                }
+            });
+
+            if (existingContact) {
+                await prisma.contact.update({
+                    where: { id: existingContact.id },
+                    data: {
+                        contactName: fullName || existingContact.contactName,
+                        contactMobile: phone || existingContact.contactMobile,
+                        contactEmail: email || existingContact.contactEmail
+                    }
+                });
+            } else {
+                await prisma.contact.create({
+                    data: {
+                        organisationId,
+                        contactName: fullName,
+                        contactEmail: email,
+                        contactMobile: phone,
+                    }
+                });
+            }
+        }
+
+
+        return lead;
+    } catch (error) {
+        console.error(`[Meta Lead Sync] Error for lead ${leadId}:`, error);
+        throw error;
+    }
+}
+
 

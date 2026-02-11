@@ -32,7 +32,7 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { MetaBoostSection } from './_components/MetaBoostSection';
+import { MetaBoostSection, MetaBoostOptions } from './_components/MetaBoostSection';
 import { Rocket, Edit, Trash2, ExternalLink, Share2, Facebook, Instagram, Linkedin, Youtube, Pin, MoreVertical, Search, Filter, Calendar, CheckCircle2, AlertCircle, Clock, Sparkles, Send, ArrowLeft, Loader2, Plus, Mail, MessageSquare, Phone, Copy, Eye, Check, Paperclip, Globe, Download } from 'lucide-react';
 import { openNativeBoostPopup } from '@/lib/meta-boost-utils';
 import { useRouter, useParams } from 'next/navigation';
@@ -111,6 +111,8 @@ export default function CampaignPostsPage() {
     const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
     const [sendingShare, setSendingShare] = useState(false);
     const [contactSearchQuery, setContactSearchQuery] = useState('');
+    const [lastUsedAdAccountId, setLastUsedAdAccountId] = useState<string>('');
+    const [boostDialogOptions, setBoostDialogOptions] = useState<MetaBoostOptions | null>(null);
 
     // Fetch organisation platforms
     useEffect(() => {
@@ -127,8 +129,6 @@ export default function CampaignPostsPage() {
 
         fetchOrgPlatforms();
     }, []);
-
-    const [lastUsedAdAccountId, setLastUsedAdAccountId] = useState<string>('');
 
     // Fetch Meta Ads config
     useEffect(() => {
@@ -159,7 +159,18 @@ export default function CampaignPostsPage() {
             openNativeBoostPopup(adAccountId, pageId, postId);
             toast.info("Opening Native Meta Boost Centre...");
         } else {
-            setBoostPost(post); // Open dialog for selection
+            // Open dialog and allow user to configure boost options
+            const existingBoost = post.metadata?.metaBoost;
+            const initialOptions: MetaBoostOptions = {
+                enabled: true,
+                adAccountId: existingBoost?.adAccountId || lastUsedAdAccountId || '',
+                budget: existingBoost?.budget || 5,
+                duration: existingBoost?.duration || 7,
+                objective: existingBoost?.objective || 'OUTCOME_ENGAGEMENT',
+                balance: existingBoost?.balance || '0'
+            };
+            setBoostDialogOptions(initialOptions);
+            setBoostPost(post);
         }
     };
 
@@ -866,8 +877,16 @@ export default function CampaignPostsPage() {
             </Dialog>
 
             {/* Meta Boost Dialog */}
-            <Dialog open={!!boostPost} onOpenChange={(open) => !open && setBoostPost(null)}>
-                <DialogContent className="max-w-xl">
+            <Dialog
+                open={!!boostPost}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setBoostPost(null);
+                        setBoostDialogOptions(null);
+                    }
+                }}
+            >
+                <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Rocket className="w-5 h-5 text-primary" />
@@ -884,16 +903,19 @@ export default function CampaignPostsPage() {
                                 facebookAppId={facebookAppId}
                                 fbPostId={boostPost.metadata?.facebookPostId || boostPost.metadata?.platformPostId || boostPost.liveLink}
                                 fbPageId={boostPost.metadata?.facebookPageId || campaign?.metadata?.facebookPageId}
-                                options={{
-                                    enabled: true,
-                                    adAccountId: boostPost.metadata?.metaBoost?.adAccountId || '',
-                                    budget: boostPost.metadata?.metaBoost?.budget || 5,
-                                    duration: boostPost.metadata?.metaBoost?.duration || 7,
-                                    objective: boostPost.metadata?.metaBoost?.objective || 'OUTCOME_ENGAGEMENT',
-                                    balance: boostPost.metadata?.metaBoost?.balance || '0'
-                                }}
+                                options={
+                                    boostDialogOptions || {
+                                        enabled: true,
+                                        adAccountId: boostPost.metadata?.metaBoost?.adAccountId || '',
+                                        budget: boostPost.metadata?.metaBoost?.budget || 5,
+                                        duration: boostPost.metadata?.metaBoost?.duration || 7,
+                                        objective: boostPost.metadata?.metaBoost?.objective || 'OUTCOME_ENGAGEMENT',
+                                        balance: boostPost.metadata?.metaBoost?.balance || '0'
+                                    }
+                                }
                                 onChange={(newOptions) => {
                                     console.log("Boost Options Updated:", newOptions);
+                                    setBoostDialogOptions(newOptions);
                                     if (newOptions.adAccountId) {
                                         setLastUsedAdAccountId(newOptions.adAccountId);
                                         localStorage.setItem('last_meta_ad_account_id', newOptions.adAccountId);
@@ -903,7 +925,10 @@ export default function CampaignPostsPage() {
                         </div>
                     )}
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setBoostPost(null)}>Close</Button>
+                        <Button variant="outline" onClick={() => {
+                            setBoostPost(null);
+                            setBoostDialogOptions(null);
+                        }}>Close</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

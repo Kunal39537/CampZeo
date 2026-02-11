@@ -142,7 +142,8 @@ async function createPostHandler(
         facebookPageId,
         facebookPageAccessToken,
         instagramBusinessId,
-        linkedInUrn
+        linkedInUrn,
+        metaBoost
     } = body;
 
     // Validation
@@ -174,7 +175,9 @@ async function createPostHandler(
             postType: contentType,
             facebookPageId,
             facebookPageAccessToken,
-            instagramBusinessId
+            instagramBusinessId,
+            // Persist Meta Boost configuration so unified flow can trigger ads
+            metaBoost
         };
     } else if (type === 'LINKEDIN') {
         metadata = {
